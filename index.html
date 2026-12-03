@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Absolute Gibberish</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: gun-range workshop, punchy, playful
+   IDEA: a firing-range target card / armory bench
+   PICTURE: the live pixel canvas itself, big, at top
+   COLOUR and TYPE: gunmetal ground, steel ink, brass accent; Black Ops One + Barlow
+   LAYOUT: title, canvas, controls stacked in one column */
+:root{color-scheme:dark;--bg:#15171a;--panel:#1f2226;--line:#33373d;--ink:#e8e4da;--dim:#9b978d;--brass:#d9a441}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(120% 80% at 50% 0,#23272c,var(--bg) 60%);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+main{max-width:620px;margin:0 auto;padding:22px 16px 48px}
+h1{font:400 clamp(34px,7vw,48px)/1.05 "Black Ops One",Impact,sans-serif;margin:0;letter-spacing:.02em}
+h1 b{color:var(--brass);font-weight:400}
+.sub{color:var(--dim);margin:6px 0 16px}
+.stage{position:relative;aspect-ratio:1;background:#000;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 20px 50px #0008}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.stage.drag{outline:3px dashed var(--brass);outline-offset:-10px}
+.busy{position:absolute;inset:auto 0 0 0;padding:8px 12px;background:#000a;font-size:14px;color:var(--brass);display:none}
+.busy.on{display:block}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+button,.btn,select{min-height:46px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:600 16px Barlow,sans-serif;padding:0 12px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;width:100%}
+button:hover,.btn:hover{border-color:#4a4f57}
+button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+button.go{background:var(--brass);color:#1a1307;border-color:var(--brass);font-size:18px}
+button.go:hover{background:#e8b552}
+button:disabled{opacity:.5;cursor:default}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--dim)}
+input[type=range]{width:100%;accent-color:var(--brass);height:30px}
+input[type=file]{display:none}
+.note{color:var(--dim);font-size:14px;margin-top:14px}
+@media(prefers-reduced-motion:reduce){.stage{box-shadow:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>ABSOLUTE <b>GIBBERISH</b></h1>
+<p class="sub">Drop in any image. Its pixels get rearranged into a Desert Eagle.</p>
+
+<div class="stage" id="stage">
+  <canvas id="view"></canvas>
+  <div class="busy" id="busy">Working out where every pixel goes…</div>
+</div>
+
+<div class="row">
+  <button class="go" id="go">Deaglify</button>
+  <button id="back">Reverse</button>
+</div>
+<div class="row">
+  <label class="btn" for="file">Upload image<input type="file" id="file" accept="image/*"></label>
+  <button id="peek">Hold to see target</button>
+</div>
+<div class="row three">
+  <label class="f">Finish
+    <select id="style"><option value="chrome">Chrome</option><option value="black">Black</option><option value="gold">Gold</option></select>
+  </label>
+  <label class="f">Detail
+    <select id="res"><option value="96">Low (fast)</option><option value="144" selected>Medium</option><option value="200">High</option></select>
+  </label>
+  <label class="f">Speed
+    <input type="range" id="speed" min="1" max="8" step="0.5" value="3.5">
+  </label>
+</div>
+<p class="note">No pixels are added or removed: every single one from your picture is just moved. Brighter, more colourful pictures give the best guns. You can also drag an image onto the box or paste one.</p>
+</main>
+
+<script>
+{
+const view=document.getElementById('view'),vctx=view.getContext('2d');
+const $=id=>document.getElementById(id);
+const STYLES={
+  chrome:{bg:['#2a3442','#06080b'],metal:['#f4f6f8','#aeb5bd','#4a5058'],dark:'#121417',grip:'#25282d',dot:'#3a3e45'},
+  black:{bg:['#f6f1e6','#bdb5a5'],metal:['#6a6e76','#2b2d32','#0b0c0e'],dark:'#000',grip:'#141414',dot:'#2a2a2a'},
+  gold:{bg:['#3a2a15','#080604'],metal:['#fff3b8','#d9a634','#6b470c'],dark:'#241604',grip:'#3b240f',dot:'#5a3a18'}
+};
+let N=144,src=null,col=null,tgt=null,assign=null,delay=null,swirl=null,img=null,raf=0,t=0,showTarget=false;
+
+function defaultImage(){
+  const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');
+  const g=x.createLinearGradient(0,0,0,256);g.addColorStop(0,'#ff7a3d');g.addColorStop(.5,'#ffd25e');g.addColorStop(1,'#3d7bff');
+  x.fillStyle=g;x.fillRect(0,0,256,256);
+  const cs=['#fff','#1b1b2e','#ff3d7f','#25c48a','#7a3dff','#111'];
+  for(let i=0;i<40;i++){x.fillStyle=cs[i%cs.length];x.beginPath();x.arc(Math.random()*256,Math.random()*256,6+Math.random()*30,0,7);x.fill()}
+  return c;
+}
+
+function loadSource(){
+  const c=document.createElement('canvas');c.width=c.height=N;const x=c.getContext('2d');
+  const w=img.width,h=img.height,s=Math.max(N/w,N/h);
+  x.drawImage(img,(N-w*s)/2,(N-h*s)/2,w*s,h*s);
+  const d=x.getImageData(0,0,N,N).data;
+  src=new Uint8ClampedArray(N*N*3);col=new Uint32Array(N*N);
+  for(let i=0;i<N*N;i++){const r=d[i*4],g=d[i*4+1],b=d[i*4+2];src[i*3]=r;src[i*3+1]=g;src[i*3+2]=b;col[i]=(255<<24)|(b<<16)|(g<<8)|r}
+}
+
+function drawDeagle(x,S,st){
+  const bg=x.createRadialGradient(S/2,S/2,S*.05,S/2,S/2,S*.75);bg.addColorStop(0,st.bg[0]);bg.addColorStop(1,st.bg[1]);
+  x.fillStyle=bg;x.fillRect(0,0,S,S);
+  const k=S*.94/400;x.setTransform(k,0,0,k,S*.03,(S-260*k)/2+S*.02);
+  const metal=(y0,y1)=>{const g=x.createLinearGradient(0,y0,0,y1);g.addColorStop(0,st.metal[0]);g.addColorStop(.45,st.metal[1]);g.addColorStop(1,st.metal[2]);return g};
+  const poly=(p,fill)=>{x.beginPath();x.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)x.lineTo(p[i],p[i+1]);x.closePath();x.fillStyle=fill;x.fill()};
+  x.shadowColor='rgba(0,0,0,.55)';x.shadowBlur=14;x.shadowOffsetY=8;
+  // grip (slants back)
+  poly([66,126,152,126,148,150,130,242,120,252,50,252,44,242,66,150],metal(126,252));
+  // frame / dust cover
+  poly([88,114,332,114,332,128,318,138,160,140,118,142],metal(114,142));
+  x.shadowColor='transparent';
+  // trigger guard
+  x.lineWidth=9;x.strokeStyle=metal(136,190);x.lineCap='round';
+  x.beginPath();x.moveTo(164,138);x.quadraticCurveTo(160,188,202,186);x.lineTo(232,184);x.quadraticCurveTo(244,182,242,138);x.stroke();
+  // trigger
+  x.lineWidth=6;x.strokeStyle=st.metal[2];x.beginPath();x.moveTo(190,140);x.quadraticCurveTo(204,154,194,172);x.stroke();
+  // barrel section
+  poly([248,70,356,70,374,78,376,114,248,116],metal(70,116));
+  // slide
+  poly([40,68,252,68,252,118,40,118,32,110,32,76],metal(68,118));
+  // hammer
+  poly([16,80,34,76,36,100,26,106,18,98],st.metal[2]);
+  // sights
+  x.fillStyle=st.metal[2];x.fillRect(40,60,16,9);x.fillRect(356,61,10,9);
+  // muzzle face
+  x.fillStyle=st.metal[2];x.fillRect(370,80,6,30);
+  x.fillStyle=st.dark;x.beginPath();x.arc(373,92,3.5,0,7);x.fill();
+  // top highlight line
+  x.fillStyle=st.metal[0];x.fillRect(36,70,214,3);x.fillRect(250,72,104,3);
+  // slide serrations
+  x.strokeStyle=st.dark;x.lineWidth=2.2;
+  for(let sx=48;sx<=98;sx+=6){x.beginPath();x.moveTo(sx,74);x.lineTo(sx-3,114);x.stroke()}
+  // ejection port
+  x.fillStyle=st.dark;x.fillRect(196,76,44,14);
+  // seam between slide and barrel
+  x.fillRect(250,70,2.5,46);
+  // slide stop lever + takedown pin
+  x.fillStyle=st.metal[2];x.fillRect(128,112,62,8);
+  x.fillStyle=st.dark;x.beginPath();x.arc(300,124,4.5,0,7);x.fill();x.beginPath();x.arc(140,124,3.5,0,7);x.fill();
+  // grip panel with stipple
+  poly([80,150,138,150,120,236,62,236],st.grip);
+  x.fillStyle=st.dot;
+  for(let gy=156;gy<232;gy+=7)for(let gx=70;gx<140;gx+=7){
+    const lx=80-(gy-150)*18/86+4,rx=138-(gy-150)*18/86-4;
+    if(gx>lx&&gx<rx){x.beginPath();x.arc(gx,gy,1.6,0,7);x.fill()}
+  }
+  // grip screw
+  x.fillStyle=st.metal[1];x.beginPath();x.arc(100,192,4,0,7);x.fill();
+  x.setTransform(1,0,0,1,0,0);
+}
+
+function buildTarget(){
+  const S=N*4,c=document.createElement('canvas');c.width=c.height=S;
+  drawDeagle(c.getContext('2d'),S,STYLES[$('style').value]);
+  const s=document.createElement('canvas');s.width=s.height=N;const sx=s.getContext('2d');
+  sx.imageSmoothingQuality='high';sx.drawImage(c,0,0,N,N);
+  tgt=sx.getImageData(0,0,N,N).data;
+}
+
+function solve(){
+  const M=N*N,ls=new Float32Array(M),lt=new Float32Array(M);
+  for(let i=0;i<M;i++){ls[i]=.299*src[i*3]+.587*src[i*3+1]+.114*src[i*3+2];lt[i]=.299*tgt[i*4]+.587*tgt[i*4+1]+.114*tgt[i*4+2]}
+  const so=Array.from({length:M},(_,i)=>i).sort((a,b)=>ls[a]-ls[b]);
+  const to=Array.from({length:M},(_,i)=>i).sort((a,b)=>lt[a]-lt[b]);
+  assign=new Int32Array(M);for(let k=0;k<M;k++)assign[so[k]]=to[k];
+  // refine: swap targets between pixels when it makes colours match better
+  const cost=(i,p)=>{const dr=src[i*3]-tgt[p*4],dg=src[i*3+1]-tgt[p*4+1],db=src[i*3+2]-tgt[p*4+2];return 3*dr*dr+4*dg*dg+2*db*db};
+  const iters=M*40;
+  for(let n=0;n<iters;n++){
+    const k=(Math.random()*M)|0,j=k+((Math.random()*161)|0)-80;
+    if(j<0||j>=M||j===k)continue;
+    const a=so[k],b=so[j],ta=assign[a],tb=assign[b];
+    if(cost(a,tb)+cost(b,ta)<cost(a,ta)+cost(b,tb)){assign[a]=tb;assign[b]=ta}
+  }
+  delay=new Float32Array(M);swirl=new Float32Array(M);
+  for(let i=0;i<M;i++){delay[i]=Math.random()*.25+((i/N|0)/N)*.15;swirl[i]=(Math.random()-.5)*N*.25}
+}
+
+const ease=p=>p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;
+let frame=null,buf=null;
+function render(){
+  if(!frame||frame.width!==N){view.width=view.height=N;frame=vctx.createImageData(N,N);buf=new Uint32Array(frame.data.buffer)}
+  if(showTarget){vctx.putImageData(new ImageData(new Uint8ClampedArray(tgt),N,N),0,0);return}
+  buf.fill(0xff000000);
+  const M=N*N;
+  for(let i=0;i<M;i++){
+    let p=(t-delay[i])/.6;p=p<0?0:p>1?1:p;const e=ease(p);
+    const sx=i%N,sy=i/N|0,d=assign[i],ex=d%N,ey=d/N|0;
+    const dx=ex-sx,dy=ey-sy,len=Math.hypot(dx,dy)||1,arc=Math.sin(Math.PI*e)*swirl[i];
+    const x=Math.round(sx+dx*e-dy/len*arc),y=Math.round(sy+dy*e+dx/len*arc);
+    if(x>=0&&x<N&&y>=0&&y<N)buf[y*N+x]=col[i];
+  }
+  vctx.putImageData(frame,0,0);
+}
+
+function animate(to){
+  cancelAnimationFrame(raf);
+  const from=t,dur=1000*+$('speed').value*Math.abs(to-from);let start=null;
+  if(dur===0)return;
+  const step=now=>{if(start===null)start=now;const k=Math.min(1,(now-start)/dur);t=from+(to-from)*k;render();if(k<1)raf=requestAnimationFrame(step)};
+  raf=requestAnimationFrame(step);
+}
+
+function rebuild(keepT){
+  cancelAnimationFrame(raf);$('busy').classList.add('on');
+  setTimeout(()=>{
+    N=+$('res').value;loadSource();buildTarget();solve();
+    if(!keepT)t=0;$('busy').classList.remove('on');render();
+  },30);
+}
+
+function useFile(f){
+  if(!f||!f.type.startsWith('image/'))return;
+  const r=new FileReader();
+  r.onload=()=>{const im=new Image();im.onload=()=>{img=im;rebuild(false)};im.src=r.result};
+  r.readAsDataURL(f);
+}
+
+$('go').onclick=()=>animate(1);
+$('back').onclick=()=>animate(0);
+$('file').onchange=e=>useFile(e.target.files[0]);
+$('style').onchange=()=>rebuild(true);
+$('res').onchange=()=>rebuild(true);
+const peek=on=>{showTarget=on;render()};
+$('peek').addEventListener('pointerdown',()=>peek(true));
+['pointerup','pointerleave','pointercancel'].forEach(ev=>$('peek').addEventListener(ev,()=>peek(false)));
+const stage=$('stage');
+stage.addEventListener('dragover',e=>{e.preventDefault();stage.classList.add('drag')});
+stage.addEventListener('dragleave',()=>stage.classList.remove('drag'));
+stage.addEventListener('drop',e=>{e.preventDefault();stage.classList.remove('drag');useFile(e.dataTransfer.files[0])});
+window.addEventListener('paste',e=>{for(const it of e.clipboardData.items){if(it.type.startsWith('image/')){useFile(it.getAsFile());break}}});
+
+img=defaultImage();rebuild(false);
+}
+</script>
+</body>
+</html>
