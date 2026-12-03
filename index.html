@@ -110,6 +110,15 @@ function buildTarget(){
   const push=i=>{if(!bgm[i]&&white(i)){bgm[i]=1;q[qt++]=i}};
   for(let i=0;i<N;i++){push(i);push(M-N+i);push(i*N);push(i*N+N-1)}
   while(qh<qt){const i=q[qh++],px=i%N;if(px>0)push(i-1);if(px<N-1)push(i+1);if(i>=N)push(i-N);if(i<M-N)push(i+N)}
+  // enclosed white gaps (like inside the trigger guard) are background too, if they're big enough to not be a shine
+  const seen=new Uint8Array(M),pure=i=>Math.min(d[i*4],d[i*4+1],d[i*4+2])>236;
+  for(let s0=0;s0<M;s0++){
+    if(bgm[s0]||seen[s0]||!pure(s0))continue;
+    const comp=[s0];seen[s0]=1;
+    for(let h=0;h<comp.length;h++){const i=comp[h],px=i%N;
+      for(const j of [px>0?i-1:-1,px<N-1?i+1:-1,i-N,i+N])if(j>=0&&j<M&&!seen[j]&&!bgm[j]&&pure(j)){seen[j]=1;comp.push(j)}}
+    if(comp.length>M*.002)for(const i of comp)bgm[i]=1;
+  }
   const bg=BGS[$('style').value];
   for(let i=0;i<M;i++)if(bgm[i]){d[i*4]=bg[0];d[i*4+1]=bg[1];d[i*4+2]=bg[2]}
   tgt=d;tMask=bgm;bgCol=bg;
