@@ -14,7 +14,8 @@
    LAYOUT: title, canvas, controls stacked in one column */
 :root{color-scheme:dark;--bg:#15171a;--panel:#1f2226;--line:#33373d;--ink:#e8e4da;--dim:#9b978d;--brass:#d9a441}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:radial-gradient(120% 80% at 50% 0,#23272c,var(--bg) 60%);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+#pagebg{position:fixed;inset:0;width:100%;height:100%;z-index:-1;display:block}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
 main{max-width:620px;margin:0 auto;padding:22px 16px 48px}
 h1{font:400 clamp(34px,7vw,48px)/1.05 "Black Ops One",Impact,sans-serif;margin:0;letter-spacing:.02em}
 h1 b{color:var(--brass);font-weight:400}
@@ -40,6 +41,7 @@ input[type=file]{display:none}
 </style>
 </head>
 <body>
+<canvas id="pagebg"></canvas>
 <main>
 <h1>ABSOLUTE <b>GIBBERISH</b></h1>
 <p class="sub">Drop in any image. Its pixels get rearranged into a Desert Eagle.</p>
@@ -96,6 +98,13 @@ function loadSource(){
   const w=img.width,h=img.height,s=Math.max(N/w,N/h);
   x.drawImage(img,(N-w*s)/2,(N-h*s)/2,w*s,h*s);
   const d=x.getImageData(0,0,N,N).data;
+  // black pixels get replaced by the piece of page background that sits behind that spot of the box
+  const pb=$('pagebg'),pw=pb.width,ph=pb.height,pd=pb.getContext('2d').getImageData(0,0,pw,ph).data,rc=view.getBoundingClientRect();
+  for(let i=0;i<N*N;i++){
+    if(.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2]>=40)continue;
+    const sx=Math.min(pw-1,Math.max(0,Math.round(rc.left+((i%N)+.5)/N*rc.width))),sy=Math.min(ph-1,Math.max(0,Math.round(rc.top+(((i/N)|0)+.5)/N*rc.height))),k=(sy*pw+sx)*4;
+    d[i*4]=pd[k];d[i*4+1]=pd[k+1];d[i*4+2]=pd[k+2];
+  }
   src=new Uint8ClampedArray(N*N*3);col=new Uint32Array(N*N);
   for(let i=0;i<N*N;i++){const r=d[i*4],g=d[i*4+1],b=d[i*4+2];src[i*3]=r;src[i*3+1]=g;src[i*3+2]=b;col[i]=(255<<24)|(b<<16)|(g<<8)|r}
 }
@@ -219,6 +228,13 @@ stage.addEventListener('dragleave',()=>stage.classList.remove('drag'));
 stage.addEventListener('drop',e=>{e.preventDefault();stage.classList.remove('drag');useFile(e.dataTransfer.files[0])});
 window.addEventListener('paste',e=>{for(const it of e.clipboardData.items){if(it.type.startsWith('image/')){useFile(it.getAsFile());break}}});
 
+function drawPageBg(){
+  const c=$('pagebg'),w=innerWidth,h=innerHeight;c.width=w;c.height=h;const x=c.getContext('2d');
+  const g=x.createLinearGradient(0,0,w,h);
+  g.addColorStop(0,'#0b6e78');g.addColorStop(.5,'#2a2f86');g.addColorStop(1,'#a3264f');
+  x.fillStyle=g;x.fillRect(0,0,w,h);
+}
+drawPageBg();addEventListener('resize',drawPageBg);
 img=defaultImage();
 tImg=new Image();tImg.onload=()=>rebuild(false);tImg.src=DEAGLE;
 }
